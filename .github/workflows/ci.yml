@@ -66,7 +66,9 @@ jobs:
   # QEMU. The services are an empty Postgres 18, the only major version Ark
   # backs up, and moto's S3 server, which implements versioning and object
   # lock for the s3 sources and the cloud tier. The tests find both through
-  # the ARK_TEST_* variables instead of starting containers of their own.
+  # the ARK_TEST_* variables instead of starting containers of their own, and
+  # the test container joins the services' network to reach them by name,
+  # because Ark refuses a source endpoint on a loopback address.
   tests:
     name: tests (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -117,13 +119,14 @@ jobs:
         env:
           IMAGE: ark-test:${{ matrix.arch }}
           PLATFORM: ${{ matrix.platform }}
+          NETWORK: ${{ job.services.s3.network }}
         run: |
-          docker run --rm --platform "$PLATFORM" --network host \
-            --env ARK_TEST_PGHOST=127.0.0.1 \
+          docker run --rm --platform "$PLATFORM" --network "$NETWORK" \
+            --env ARK_TEST_PGHOST=postgres \
             --env ARK_TEST_PGPORT=5432 \
             --env ARK_TEST_PGUSER=ark_ci \
             --env ARK_TEST_PGPASSWORD=ark_ci \
-            --env ARK_TEST_S3_ENDPOINT=http://127.0.0.1:5000 \
+            --env ARK_TEST_S3_ENDPOINT=http://s3:5000 \
             --env ARK_TEST_S3_ACCESS_KEY=ark-ci \
             --env ARK_TEST_S3_SECRET_KEY=ark-ci-secret \
             "$IMAGE"
