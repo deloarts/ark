@@ -4,6 +4,8 @@ All notable changes to Ark are recorded here, in the format of [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 The first version: a backup sidecar that runs next to an app's Postgres 18 and its files.
 
 ### Added
