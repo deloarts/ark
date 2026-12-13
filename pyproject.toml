@@ -1,0 +1,75 @@
+[project]
+authors = [
+  {name = "Philip Delorenzo", email = "git@deloarts.com"},
+]
+description = "Backup sidecar for Postgres databases and their files"
+name = "ark"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+version = "0.1.0"
+dynamic = ["dependencies"]
+
+[project.scripts]
+ark = "ark.cli:main"
+
+[tool.poetry]
+packages = [{include = "ark", from = "src"}]
+
+[tool.poetry.dependencies]
+python = ">=3.13,<3.14"
+fastapi = ">=0.168,<0.169"
+uvicorn = "^0.56"
+pydantic = "^2.10"
+psycopg = {version = "^3.2", extras = ["binary"]}
+cryptography = "^51.0"
+boto3 = "^1.44"
+
+[tool.poetry.group.dev.dependencies]
+mypy = ">=2.4,<3"
+pytest = "^9.2"
+ruff = ">=0.17.7,<0.18"
+httpx = "^0.29"
+boto3-stubs = {version = "^1.44", extras = ["s3"]}
+complexipy = "^9.0.0"
+pip-audit = "^2.10.1"
+
+[build-system]
+build-backend = "poetry.core.masonry.api"
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+fixable = ["ALL"]
+select = ["E", "F", "I", "B", "UP", "DTZ", "RET", "SIM", "PERF", "PTH", "RUF", "ASYNC"]
+ignore = ["RUF001", "RUF002", "RUF003", "UP042", "UP046", "UP047"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+known-first-party = ["ark", "tests"]
+split-on-trailing-comma = true
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["DTZ"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "src"
+explicit_package_bases = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "integration: needs Postgres 18 (ARK_TEST_PG* or Docker), the Postgres 18, age and rclone binaries, and for S3 an S3 server with object lock such as moto (ARK_TEST_S3_*)",
+]
+addopts = "-m 'not integration'"

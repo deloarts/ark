@@ -1,0 +1,9 @@
+# Default gitleaks rules, plus an allowlist for the type name of the
+# cryptography library's Ed25519 key, which the generic API key rule reads as
+# a secret where a parameter is annotated with it.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Type names that look like secrets"
+regexes = ['''^Ed25519PrivateKey$''']

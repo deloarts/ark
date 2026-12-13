@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Ark</title>
+  <!-- The mark on a dark rounded tile, for places that need an opaque square icon. -->
+  <rect width="128" height="128" rx="24" fill="#1b1f1d"/>
+  <g transform="translate(13 40.8) scale(0.85)">
+  <g fill="#73C991">
+    <!-- Hull in three solid panels: two raked wings and a centre hold, one corner radius throughout. -->
+    <g stroke="#73C991" stroke-width="1.5" stroke-linejoin="round">
+      <path d="M6.2 9 L39.25 16.3 L39.25 43.2 Z"/>
+      <path d="M113.8 9 L80.75 16.3 L80.75 43.2 Z"/>
+    </g>
+    <!-- The hold with a database cylinder cut out of it, and the two rims that split the cylinder into disks. -->
+    <path fill-rule="evenodd" d="M43.75 15.5 H76.25 A0.75 0.75 0 0 1 77 16.25 V43.25 A0.75 0.75 0 0 1 76.25 44 H43.75 A0.75 0.75 0 0 1 43 43.25 V16.25 A0.75 0.75 0 0 1 43.75 15.5 Z M50 22.75 A10 3 0 0 1 70 22.75 V36.75 A10 3 0 0 1 50 36.75 Z"/>
+    <path d="M50 22.75 A10 3 0 0 0 70 22.75 V24.75 A10 3 0 0 1 50 24.75 Z"/>
+    <path d="M50 29.75 A10 3 0 0 0 70 29.75 V31.75 A10 3 0 0 1 50 31.75 Z"/>
+  </g>
+  </g>
+</svg>

@@ -1,0 +1,3 @@
+# Poetry for the image build and CI. poetry-requirements.txt pins it and every dependency by hash; regenerate it after changing this file with
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras --output-file=docker/poetry-requirements.txt docker/poetry-requirements.in
+poetry==2.4.1

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/deloarts/ark/security/advisories/new
+    about: Report vulnerabilities privately here, never in a public issue.
+  - name: Interface for apps
+    url: https://github.com/deloarts/ark/blob/main/docs/interface.md
+    about: Deployment, HTTP API, sources, restore and the folder layout.
+  - name: Operations guide
+    url: https://github.com/deloarts/ark/blob/main/docs/OPERATIONS.md
+    about: Installing Ark next to an app, the NAS, the cloud bucket and restoring.
