@@ -100,4 +100,4 @@ Releases are cut from a release branch with `scripts/release_start.sh X.Y.Z` and
 
 ## License
 
-Not decided yet; until a license is added, the code is visible but not licensed for reuse.
+Ark is source-available under the [DELOARTS License (DAL) 1.0.0](LICENSE.md). You may use, change and share it for noncommercial purposes. Any commercial use needs a separate commercial license from license@deloarts.com.
