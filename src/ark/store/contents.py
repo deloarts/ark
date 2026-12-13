@@ -163,21 +163,24 @@ class ContentStore:
                 # Encrypted to another recipient: it stays for the indexes that name it, and
                 # the fresh copy takes the next free name.
                 return None
-            stored_sha, _ = sha256_file(final)
+            with _writing(name, "Reading"):
+                stored_sha, _ = sha256_file(final)
             if stored_sha == recorded.stored_sha256:
                 self.catalog[sha] = recorded
                 return recorded
             self.quarantine(name)
             return None
         if not name.endswith(".age"):
-            stored_sha, stored_size = sha256_file(final)
+            with _writing(name, "Reading"):
+                stored_sha, stored_size = sha256_file(final)
             if stored_sha == sha:
                 return self._remember(sha, name, size, stored_sha, stored_size)
             self.quarantine(name)
             return None
         if self.replace_orphans:
             return None
-        stored_sha, stored_size = sha256_file(final)
+        with _writing(name, "Reading"):
+            stored_sha, stored_size = sha256_file(final)
         return self._remember(sha, name, size, stored_sha, stored_size)
 
     def _remember(
@@ -219,11 +222,12 @@ class ContentStore:
 
 
 @contextlib.contextmanager
-def _writing(what: str) -> Iterator[None]:
-    """Turns a failing write to the backup folder into write_failed, which ends the run: no
-    other content could be stored either, so it is not a failure of the source being read."""
+def _writing(what: str, action: str = "Writing") -> Iterator[None]:
+    """Turns a failing write to the backup folder, or a failing read of a content already
+    in it, into write_failed, which ends the run: no other content could be stored either, so
+    it is not a failure of the source being read."""
     try:
         yield
     except OSError as exc:
         reason = exc.strerror or type(exc).__name__
-        raise ArkError("write_failed", f"Writing {what} failed: {reason}.") from exc
+        raise ArkError("write_failed", f"{action} {what} failed: {reason}.") from exc

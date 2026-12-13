@@ -111,7 +111,10 @@ class StateStore:
 
     # Sources
 
-    def sources(self) -> SourcesState | None:
+    def sources(self, strict: bool = False) -> SourcesState | None:
+        """The stored source list, or None when none was received or it cannot be read. With
+        strict, a list whose credentials cannot be decrypted raises state_key instead, so a run
+        fails rather than backing up no files while the list is still there."""
         data = read_json(self._path("sources.json"))
         if not isinstance(data, dict):
             return None
@@ -129,7 +132,16 @@ class StateStore:
                 },
                 accept_shrink=list(data.get("accept_shrink", [])),
             )
-        except (ArkError, KeyError, TypeError, ValueError, ValidationError):
+        except ArkError as exc:
+            if strict and exc.code == "state_key":
+                raise ArkError(
+                    "state_key",
+                    "The stored source list cannot be decrypted with ARK_SECRET_KEY or"
+                    " ARK_SECRET_KEY_PREVIOUS; the app's next source report stores it again.",
+                ) from None
+            log.warning("The stored source list cannot be read; it counts as missing.")
+            return None
+        except (KeyError, TypeError, ValueError, ValidationError):
             log.warning("The stored source list cannot be read; it counts as missing.")
             return None
         for source in sources:

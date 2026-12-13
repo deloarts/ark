@@ -2,6 +2,7 @@
 contents and damage, on plaintext backups without Postgres or age."""
 
 import errno
+import json
 import os
 import shutil
 from collections.abc import Callable
@@ -108,6 +109,18 @@ def test_an_invalid_index_document_counts_as_unreadable(tmp_path: Path) -> None:
     assert layout.scan() == ([], [backup.directory])
     # The lenient reader still reads it as absent.
     assert layout.read_index(backup.directory) is None
+
+
+def test_an_index_with_a_damaged_timestamp_counts_as_unreadable(tmp_path: Path) -> None:
+    layout = Layout(tmp_path)
+    store = ContentStore(layout, {}, None)
+    old, newer = old_and_newer(layout, store)
+    data = json.loads((old.directory / INDEX).read_text())
+    data["created"] = "2026-13-01T00:00:00Z"
+    (old.directory / INDEX).write_text(json.dumps(data))
+    backups, unreadable = layout.scan()
+    assert unreadable == [old.directory]
+    assert ids(backups) == ids(newer)
 
 
 def test_a_directory_without_an_index_is_incomplete_not_unreadable(tmp_path: Path) -> None:
@@ -250,6 +263,23 @@ def test_a_plaintext_orphan_that_matches_is_adopted(tmp_path: Path) -> None:
     _, ref, new = store.ingest([b"orphan"])
     assert not new and ref.stored_sha256 == digest
     assert not layout.corrupt.exists()
+
+
+def test_a_content_in_the_store_that_cannot_be_read_ends_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = Layout(tmp_path)
+    digest = sha(b"orphan")
+    write(layout.content_path(f"{digest[:2]}/{digest}"), b"orphan")
+
+    def unreadable(path: Path) -> tuple[str, int]:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(contents_module, "sha256_file", unreadable)
+    with pytest.raises(ArkError) as caught:
+        ContentStore(layout, {}, None).ingest([b"orphan"])
+    assert caught.value.code == "write_failed"
+    assert "Input/output error" in caught.value.message
 
 
 def test_a_damaged_plaintext_orphan_is_quarantined_and_replaced(tmp_path: Path) -> None:

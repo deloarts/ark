@@ -229,7 +229,7 @@ class S3Cloud:
         plans = []
         rejected: dict[str, str] = {}
         for backup in layout.backups():
-            if backup.index.recipient is None:
+            if not backup.index.encrypted:
                 continue
             name = backup.directory.name
             relative = backup.directory.relative_to(layout.root).as_posix()

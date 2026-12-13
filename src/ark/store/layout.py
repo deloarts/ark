@@ -125,6 +125,15 @@ class BackupIndex(BaseModel):
     contents: dict[str, ContentRef] = Field(default_factory=dict)
     recipient: str | None = None
 
+    @field_validator("created")
+    @classmethod
+    def _timestamp(cls, value: str) -> str:
+        # Checked here so that a damaged timestamp makes the index unreadable instead of
+        # failing every scan when the backups are sorted by it.
+        if parse_iso(value) is None:
+            raise ValueError("created is not a timestamp")
+        return value
+
     @model_validator(mode="after")
     def _contents_match_their_names(self) -> "BackupIndex":
         for sha, ref in self.contents.items():

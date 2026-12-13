@@ -10,6 +10,7 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -254,7 +255,7 @@ def _verify(settings: Settings, args: argparse.Namespace) -> int:
 
     max_age = parse_duration(args.max_age) if args.max_age else None
     if args.cloud:
-        return _verify_cloud(settings, args.identity)
+        return _verify_cloud(settings, args.identity, max_age)
     if args.root is not None:
         report = verify(
             Layout(args.root),
@@ -289,9 +290,13 @@ def _verify(settings: Settings, args: argparse.Namespace) -> int:
     return 0 if run.state == "succeeded" else 1
 
 
-def _verify_cloud(settings: Settings, identities: list[Path]) -> int:
+def _verify_cloud(settings: Settings, identities: list[Path], max_age: float | None) -> int:
+    """Checks every backup in the cloud tier. It fails when the tier holds no backup, so a
+    wrong prefix or a push that never ran does not pass, and with max_age when the newest
+    backup that passed is older."""
     from ark.cloud.s3 import S3Cloud
     from ark.cloud.s3 import recorded_indexes
+    from ark.timeutil import parse_iso
     from ark.timeutil import utcnow
     from ark.verify.verify import describe
     from ark.verify.verify import verify
@@ -301,7 +306,10 @@ def _verify_cloud(settings: Settings, identities: list[Path]) -> int:
     cloud = S3Cloud(settings.cloud)
     recorded = recorded_indexes(settings.state_dir)
     failures = 0
+    checked = 0
+    newest_ok: datetime | None = None
     for _, relative, _ in cloud.cloud_indexes():
+        checked += 1
         backup_id = relative.rsplit("/", 1)[-1]
         with _cloud_folder(settings) as tmp:
             try:
@@ -310,6 +318,9 @@ def _verify_cloud(settings: Settings, identities: list[Path]) -> int:
                 )
                 report = verify(layout, identities, utcnow(), trusted=settings.trusted_signing_keys)
                 ok = report.ok
+                created = parse_iso(report.newest_complete)
+                if ok and created is not None and (newest_ok is None or created > newest_ok):
+                    newest_ok = created
                 print(f"{backup_id}: {'OK' if ok else 'FAILED'}")
                 if not ok:
                     for line in describe(report):
@@ -318,6 +329,14 @@ def _verify_cloud(settings: Settings, identities: list[Path]) -> int:
                 ok = False
                 print(f"{backup_id}: FAILED ({exc.message})")
         failures += 0 if ok else 1
+    if checked == 0:
+        print("Error: the cloud tier holds no backup.")
+        return 1
+    if max_age is not None and (
+        newest_ok is None or (utcnow() - newest_ok).total_seconds() > max_age
+    ):
+        print("Error: the newest complete backup in the cloud tier is too old, or there is none.")
+        failures += 1
     return 0 if failures == 0 else 1
 
 
