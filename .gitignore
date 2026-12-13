@@ -1,0 +1,30 @@
+# Audit reports
+.audit/
+
+# Environment files with real values; the *.example files are committed
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Backup output of local test runs
+backups/
+*.partial
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+
+# Claude Code: personal settings and locks; the rest of .claude/ is shared
+.claude/settings.local.json
+.claude/scheduled_tasks.lock

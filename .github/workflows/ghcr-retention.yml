@@ -1,0 +1,63 @@
+# GHCR retention: delete old release candidate images once a week.
+#
+# Every run of the release workflow pushes the image with an immutable
+# sha-<commit> tag (release.yml), and nothing else removes it. This workflow
+# runs scripts/ghcr_retention.sh, which keeps the newest 30 versions of the
+# ark package whose tags all start with sha- and deletes the older ones
+# together with their platform and attestation manifests. A
+# version that also carries a release tag (vX.Y.Z, vX.Y, latest) is never
+# deleted, so every published image stays. GitHub keeps a deleted version
+# restorable for 30 days.
+#
+# workflow_dispatch runs it on demand, as a dry run unless that box is
+# cleared. GitHub mails a failed scheduled run to whoever last changed the
+# schedule below.
+name: GHCR retention
+
+on:
+  schedule:
+    # Mondays at 03:43 UTC, off the full hour that most scheduled workflows start on.
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list what would be deleted"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-retention
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    # A manual run from another branch must not delete images with that branch's script.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # deleting package versions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The script reads each image index from the registry to find the
+      # manifests that go with it.
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Delete old sha- versions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The owner is lowercase already, which GHCR requires.
+          OWNER: ${{ github.repository_owner }}
+          GHCR_KEEP: "30"
+          GHCR_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: scripts/ghcr_retention.sh "$OWNER" ark

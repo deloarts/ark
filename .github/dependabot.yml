@@ -1,0 +1,62 @@
+# Weekly version updates, one grouped pull request per ecosystem for minor and
+# patch releases and one for major releases, so a breaking upgrade never hides
+# inside a routine bump. Security updates join the same groups.
+version: 2
+
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+      python-major:
+        applies-to: version-updates
+        update-types: [major]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # The Poetry that CI and the image build install, compiled with hashes by
+  # pip-compile from docker/poetry-requirements.in. A new Poetry also needs
+  # `poetry lock` with that version; see docs/RELEASING.md section 4.
+  - package-ecosystem: pip
+    directory: /docker
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      poetry:
+        patterns: ["*"]
+
+  # The base image of docker/ark.Dockerfile. The Postgres 18, age and rclone
+  # versions inside it are not covered; see docs/RELEASING.md section 4.
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      docker:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions:
+        patterns: ["*"]

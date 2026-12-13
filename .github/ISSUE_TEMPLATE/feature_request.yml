@@ -1,0 +1,50 @@
+name: Feature request
+description: Suggest a new feature or a change to an existing one.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The situation behind the request, described from the point of view of an app that uses Ark or of the person who runs the server.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How Ark could support it, and whether it changes anything an app sees (the env, the HTTP API, the backup folder or the restore command).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you considered or work around it today.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - HTTP API and configuration
+        - Scheduled and manual runs, the database dump
+        - Sources (dir, s3, azure) and the shrink guard
+        - Restore
+        - Restore test
+        - Verify, also on the NAS
+        - Encryption (age)
+        - Cloud tier
+        - Retention and pruning
+        - Health, status and problems
+        - Image, deployment
+        - Documentation and the interface
+        - Something else
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this has not been requested yet.
+          required: true

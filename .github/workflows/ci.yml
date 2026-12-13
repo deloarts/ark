@@ -1,0 +1,218 @@
+name: CI
+
+on:
+  # No push trigger for main: every change reaches it as a squash-merged PR
+  # whose checks already ran.
+  push:
+    branches: ["release/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ruff, the format check, mypy strict and the OpenAPI snapshot check
+  # (make gates), then the unit tests, which need no external service.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: setup-python
+        with:
+          python-version: "3.13"
+
+      # docker/poetry-requirements.txt pins the Poetry that wrote poetry.lock
+      # and every package it needs by hash; the image build installs the same.
+      - name: Install Poetry
+        run: |
+          python -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/pip" install --require-hashes --no-deps -r docker/poetry-requirements.txt
+          echo "$RUNNER_TEMP/poetry/bin" >> "$GITHUB_PATH"
+
+      # Locally Poetry keeps the virtualenv in its user cache; CI builds it in
+      # the checkout so the cache step below has a fixed path to restore.
+      - name: Keep the virtualenv in the project
+        run: echo "POETRY_VIRTUALENVS_IN_PROJECT=true" >> "$GITHUB_ENV"
+
+      # The virtualenv links to the interpreter it was built with, so the key
+      # carries the full Python version.
+      - name: Set up Poetry cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .venv
+          key: poetry-${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('poetry.lock') }}
+
+      - name: Install dependencies
+        run: poetry install --no-interaction
+
+      - name: Gates (ruff, format, mypy, OpenAPI snapshot)
+        run: make gates
+
+      - name: Unit tests
+        run: make test
+
+  # The whole test suite, integration tests included, inside the
+  # Dockerfile's test target: Ark with its test dependencies on the image's
+  # own Python, Postgres 18 binaries, age and rclone, so the tests exercise
+  # the binaries that ship. Each platform runs natively on a runner of its
+  # own, linux/arm64, and never under
+  # QEMU. The services are an empty Postgres 18, the only major version Ark
+  # backs up, and moto's S3 server, which implements versioning and object
+  # lock for the s3 sources and the cloud tier. The tests find both through
+  # the ARK_TEST_* variables instead of starting containers of their own.
+  tests:
+    name: tests (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    services:
+      postgres:
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: ark_ci
+          POSTGRES_PASSWORD: ark_ci
+          POSTGRES_DB: ark_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ark_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      s3:
+        image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/ark.Dockerfile
+          target: test
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: ark-test:${{ matrix.arch }}
+          cache-from: type=gha,scope=test-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=test-${{ matrix.arch }}
+
+      - name: Tests (${{ matrix.arch }})
+        env:
+          IMAGE: ark-test:${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          docker run --rm --platform "$PLATFORM" --network host \
+            --env ARK_TEST_PGHOST=127.0.0.1 \
+            --env ARK_TEST_PGPORT=5432 \
+            --env ARK_TEST_PGUSER=ark_ci \
+            --env ARK_TEST_PGPASSWORD=ark_ci \
+            --env ARK_TEST_S3_ENDPOINT=http://127.0.0.1:5000 \
+            --env ARK_TEST_S3_ACCESS_KEY=ark-ci \
+            --env ARK_TEST_S3_SECRET_KEY=ark-ci-secret \
+            "$IMAGE"
+
+  # The shipped image builds for every platform the release publishes, each
+  # natively on its own runner, so a broken Dockerfile or a dependency
+  # without an arm64 wheel fails the PR, not the release. release.yml's
+  # images job uses the same matrix and cache scopes; change both together.
+  # The explicit job name keeps the check names stable for the ruleset.
+  images:
+    name: image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/ark.Dockerfile
+          target: runtime
+          platforms: ${{ matrix.platform }}
+          push: false
+          cache-from: type=gha,scope=runtime-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=runtime-${{ matrix.arch }}
+
+  # shellcheck over every script and actionlint over every workflow, both
+  # with pinned versions. actionlint calls shellcheck on the run steps too.
+  repo-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install actionlint
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check
+          tar -xzf "$archive" actionlint
+      - name: shellcheck
+        run: shellcheck --version && shellcheck scripts/*.sh
+      - name: actionlint
+        run: ./actionlint -color
+
+  # Secret scan over the full history. Runs the pinned release binary
+  # directly, its checksum verified, instead of gitleaks-action. It also
+  # checks that every script is committed executable, since this required
+  # job runs on every change.
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check
+          tar -xzf "$archive" gitleaks
+      - name: Scan
+        run: ./gitleaks git --redact --no-banner --verbose .
+      # A checkout on a file system without executable bits commits scripts
+      # as 100644; the workflows and the release script then fail with
+      # "Permission denied".
+      - name: Scripts are executable
+        run: |
+          missing=0
+          while IFS=$'\t' read -r meta path; do
+            mode="${meta%% *}"
+            if [ "$mode" = 100644 ] && [ "$(head -c 2 "$path")" = '#!' ]; then
+              echo "::error file=$path::$path starts with a shebang but is not executable; run git update-index --chmod=+x $path"
+              missing=1
+            fi
+          done < <(git ls-files --stage)
+          exit "$missing"

@@ -1,0 +1,75 @@
+name: Bug report
+description: Something in Ark does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Remove tokens, passwords, access keys, age identities and paths that name people from everything you paste. Security vulnerabilities go through the private advisory form, not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the problem and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The requests, commands or schedule that lead to the problem.
+      placeholder: |
+        1. PUT /v1/sources with a dir source
+        2. POST /v1/runs {"trigger": "manual"}
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - HTTP API and configuration
+        - Scheduled and manual runs, the database dump
+        - Sources (dir, s3, azure) and the shrink guard
+        - Restore
+        - Restore test
+        - Verify, also on the NAS
+        - Encryption (age)
+        - Cloud tier
+        - Retention and pruning
+        - Health, status and problems
+        - Image, deployment
+        - Documentation and the interface
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ark version
+      description: The image tag you run, or ark_version from GET /v1/status.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App and platform
+      description: Which app Ark runs next to, and the host's platform (amd64, arm64).
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and status
+      description: Lines from `docker compose logs ark`, the run record from GET /v1/runs/{id} or the problems from GET /v1/status. Log text is formatted as code automatically.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this has not been reported yet.
+          required: true
+        - label: I removed tokens, passwords, keys and personal data from this report.
+          required: true
