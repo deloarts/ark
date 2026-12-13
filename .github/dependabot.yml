@@ -4,8 +4,12 @@
 version: 2
 
 updates:
+  # Dependabot finds requirements files in subfolders too; docker/ has an
+  # entry of its own below, so it is left out here.
   - package-ecosystem: pip
     directory: /
+    exclude-paths:
+      - "docker/**"
     schedule:
       interval: weekly
       day: monday
