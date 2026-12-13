@@ -43,7 +43,7 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
 COPY docker/poetry-requirements.txt /tmp/poetry-requirements.txt
 RUN pip install --require-hashes --no-deps -r /tmp/poetry-requirements.txt && python -m venv /opt/venv
 WORKDIR /app
-COPY pyproject.toml poetry.lock README.md ./
+COPY pyproject.toml poetry.lock README.md LICENSE.md ./
 RUN poetry install --only main --no-root
 COPY src ./src
 RUN poetry install --only main
