@@ -706,3 +706,19 @@ def test_a_sole_unrecorded_index_restores_and_large_versions_are_never_read(
     with pytest.raises(ArkError) as raised:
         cloud.download_backup(first.id, tmp_path / "large", None, pin)
     assert raised.value.code == "not_found"
+
+
+def test_verify_cloud_fails_on_an_empty_tier_and_on_max_age(
+    tmp_path: Path, database: Database, s3_server: S3Server, age_identity: tuple[Path, str]
+) -> None:
+    identity, recipient = age_identity
+    engine, cloud, _ = cloud_engine(tmp_path, database, s3_server, recipient)
+    settings = dataclasses.replace(engine.settings, cloud=cloud.settings)
+    assert cli._verify_cloud(settings, [identity], None) == 1
+    engine.cloud = cloud
+    run = backup(engine)
+    assert run.cloud == "pushed", run.issues
+    assert cli._verify_cloud(settings, [identity], None) == 0
+    assert cli._verify_cloud(settings, [identity], 3600) == 0
+    time.sleep(2.1)
+    assert cli._verify_cloud(settings, [identity], 1) == 1

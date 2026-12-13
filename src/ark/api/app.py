@@ -66,6 +66,7 @@ from ark.run.status import compute_problems
 from ark.run.status import healthy
 from ark.run.status import last_restore_test
 from ark.run.status import last_success
+from ark.run.status import restore_test_error
 from ark.settings import Settings
 from ark.sources.check import SourceChecker
 from ark.state.secrets import SecretBox
@@ -222,9 +223,7 @@ def build_status(services: Services) -> Status:
         last_restore_test=RestoreTestOut(
             finished=tested.finished,
             ok=tested.restore_test == "passed",
-            error=None
-            if tested.restore_test == "passed" or tested.error is None
-            else tested.error.message,
+            error=restore_test_error(tested),
         )
         if tested
         else None,

@@ -27,6 +27,7 @@ from ark.proc import Limits
 from ark.restore.restore import Restore
 from ark.run.runner import Runner
 from ark.run.status import compute_problems
+from ark.state.secrets import SecretBox
 from ark.store import signed
 from ark.store.layout import Manifest
 from ark.timeutil import utcnow
@@ -652,3 +653,50 @@ def test_a_full_state_fails_only_the_restore_test(
     assert (engine.layout.runs / run.id / "index.json").exists()
     assert verify(engine.layout, [], utcnow()).ok
     assert list(engine.settings.tmp_dir.iterdir()) == []
+
+
+def test_an_unexpected_restore_test_error_keeps_the_backup(
+    tmp_path: Path, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    engine = make_engine(tmp_path, database)
+    seed_files(engine)
+    put_sources(engine, 1, local_source())
+
+    def broken(*_: object, **__: object) -> None:
+        raise psycopg.OperationalError("the throwaway cluster is not accepting connections")
+
+    monkeypatch.setattr(engine_module, "restore_into_cluster", broken)
+    run = backup(engine, restore_test=True)
+    assert run.state == "failed" and run.restore_test == "failed"
+    assert run.error is not None and run.error.code == "restore_test_failed"
+    assert (engine.layout.runs / run.id / "index.json").is_file()
+    assert verify(engine.layout, [], utcnow()).ok
+
+
+def test_a_source_list_the_key_cannot_decrypt_fails_the_run_and_keeps_the_counts(
+    tmp_path: Path, database: Database
+) -> None:
+    engine = make_engine(tmp_path, database)
+    seed_files(engine)
+    put_sources(engine, 1, local_source())
+    assert backup(engine).state == "succeeded"
+    counts = engine.state.load("shrink")
+    assert counts
+    bucket: dict[str, object] = {
+        "id": "bucket",
+        "kind": "s3",
+        "endpoint": "http://seaweedfs:8333",
+        "bucket": "objects",
+        "access_key_id": "ark-read",
+        "secret_access_key": "very-secret-value",
+    }
+    put_sources(engine, 2, local_source(), bucket)
+    # ARK_SECRET_KEY rotated without ARK_SECRET_KEY_PREVIOUS.
+    engine.state.box = SecretBox("n" * 40)
+    run = backup(engine)
+    assert run.state == "failed"
+    assert run.error is not None and run.error.code == "state_key"
+    assert engine.state.load("shrink") == counts
+    assert not (engine.layout.runs / run.id).exists()

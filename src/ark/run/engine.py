@@ -353,7 +353,13 @@ class Engine:
         return run
 
     def _save_progress(self, run: RunRecord) -> None:
-        self.state.save_progress(run)
+        """Publishes the progress of the running run. It is shown only while the run lasts,
+        so a failing write to /state is logged and the run goes on; otherwise it would surface
+        inside a source's copy and be blamed on that source."""
+        try:
+            self.state.save_progress(run)
+        except OSError as exc:
+            log.warning("The progress of %s cannot be saved: %s", run.id, exc.strerror or exc)
         if self.on_change is not None:
             self.on_change(run)
 
@@ -460,7 +466,7 @@ class Engine:
     def _setup(self, run: RunRecord) -> _Setup:
         """Loads what the run works with and removes what an interrupted run left behind."""
         config, _ = self.state.config()
-        sources_state = self.state.sources()
+        sources_state = self.state.sources(strict=True)
         store = self._content_store()
         setup = _Setup(
             retention=config.retention,
@@ -482,6 +488,11 @@ class Engine:
         try:
             setup = self._setup(run)
             index = self._backup(run, setup, plain if restore_test else None)
+            if restore_test:
+                self._phase(run, "restore-test")
+                self._restore_test(run, index, plain)
+            else:
+                run.restore_test = "skipped"
         except ArkError as exc:
             run.fail(exc.code, exc.message)
         except Exception:
@@ -501,8 +512,9 @@ class Engine:
             self.state.save("contents", setup.store.dump_catalog())
 
     def _backup(self, run: RunRecord, setup: _Setup, plain: _PlainCopy | None) -> BackupIndex:
-        """Copies, dumps, copies again, writes the signed index and, with a plain copy of the
-        dump, runs the restore test."""
+        """Copies, dumps, copies again and writes the signed index. With a plain copy, the
+        dump is also written there for the restore test, which the caller runs once the index
+        is known, so no failure of the test can remove the backup it tests."""
         tracker = Tracker(lambda: self._save_progress(run), run)
         self._sweep_tmp()
         sources = setup.sources
@@ -519,11 +531,6 @@ class Engine:
         for issue in run.issues:
             if issue.code in ERROR_ISSUES:
                 run.fail(issue.code, issue.message)
-        if plain is not None:
-            self._phase(run, "restore-test")
-            self._restore_test(run, index, plain)
-        else:
-            run.restore_test = "skipped"
         return index
 
     def _copy_pass(
@@ -753,11 +760,19 @@ class Engine:
                     f"{len(damaged)} contents of the backup are missing or damaged.",
                 )
         except ArkError as exc:
-            run.restore_test = "failed"
-            run.issues.append(Issue(code="restore_test_failed", message=exc.message))
-            run.fail("restore_test_failed", exc.message)
+            self._restore_test_failed(run, exc.message)
+            return
+        except Exception:
+            log.exception("The restore test of %s failed unexpectedly.", run.id)
+            self._restore_test_failed(run, "The restore test failed unexpectedly; see Ark's log.")
             return
         run.restore_test = "passed"
+
+    @staticmethod
+    def _restore_test_failed(run: RunRecord, message: str) -> None:
+        run.restore_test = "failed"
+        run.issues.append(Issue(code="restore_test_failed", message=message))
+        run.fail("restore_test_failed", message)
 
     def _prune_and_push(
         self, run: RunRecord, retention: Retention, store: ContentStore, index_written: bool

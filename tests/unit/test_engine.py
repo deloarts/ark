@@ -215,7 +215,7 @@ def test_an_ark_error_in_the_setup_keeps_its_code(
 ) -> None:
     engine = _engine(tmp_path)
 
-    def busy(*_: object) -> Any:
+    def busy(*_: object, **__: object) -> Any:
         raise ArkError("state_busy", "The source list is locked by another process.", 503)
 
     monkeypatch.setattr(engine.state, "sources", busy)
@@ -260,3 +260,29 @@ def test_a_read_only_backup_folder_fails_the_run_with_write_failed(tmp_path: Pat
     assert run.state == "failed"
     assert run.error is not None and run.error.code == "write_failed"
     assert not any(issue.code == "source_unreachable" for issue in run.issues)
+
+
+def test_a_failed_restore_test_reports_its_own_message() -> None:
+    from ark.models.run import RunRecord
+    from ark.run.status import restore_test_error
+
+    run = RunRecord(id="r", trigger="scheduled", started="2026-12-13T02:00:00Z")
+    run.fail("source_unreachable", "Source files: the folder is missing.")
+    run.restore_test = "failed"
+    run.issues.append(Issue(code="restore_test_failed", message="The row counts differ."))
+    assert restore_test_error(run) == "The row counts differ."
+    run.restore_test = "passed"
+    assert restore_test_error(run) is None
+
+
+def test_progress_that_cannot_be_saved_does_not_stop_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(tmp_path)
+    run = engine.new_run("manual")
+
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(engine.state, "save_progress", full)
+    engine._save_progress(run)

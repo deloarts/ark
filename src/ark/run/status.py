@@ -65,6 +65,17 @@ def last_restore_test(runs: list[RunRecord]) -> RunRecord | None:
     return tested[-1] if tested else None
 
 
+def restore_test_error(run: RunRecord) -> str | None:
+    """Why the run's restore test failed, from its own issue rather than the run's error,
+    which names the first failure of the run and may be another one."""
+    if run.restore_test != "failed":
+        return None
+    for issue in run.issues:
+        if issue.code == "restore_test_failed":
+            return issue.message
+    return "The restore test failed."
+
+
 def _canonical_request(text: str) -> str:
     if not text:
         return ""
@@ -172,8 +183,7 @@ def _newest_run(finished: list[RunRecord], found: _Problems) -> None:
 def _restore_tests(runs: list[RunRecord], now: datetime, found: _Problems) -> None:
     tested = last_restore_test(runs)
     if tested is not None and tested.restore_test == "failed":
-        message = tested.error.message if tested.error else "The newest restore test failed."
-        found.add("restore_test_failed", "error", message)
+        found.add("restore_test_failed", "error", restore_test_error(tested) or "")
     passed = [run for run in runs if run.restore_test == "passed" and run.finished]
     if passed:
         since = parse_iso(passed[-1].finished)

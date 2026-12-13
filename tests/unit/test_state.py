@@ -198,3 +198,17 @@ def test_a_probe_does_not_make_an_acquisition_fail(tmp_path: Path) -> None:
     assert not RunLock(lock.path).is_free()
     lock.release()
     assert lock.is_free()
+
+
+def test_a_source_list_the_key_cannot_decrypt_fails_a_strict_read(tmp_path: Path) -> None:
+    assert StateStore(tmp_path, SecretBox(KEY)).put_sources(1, sources(S3)) == "stored"
+    rotated = StateStore(tmp_path, SecretBox("n" * 40))
+    assert rotated.sources() is None
+    with pytest.raises(ArkError) as caught:
+        rotated.sources(strict=True)
+    assert caught.value.code == "state_key"
+    assert "very-secret-value" not in caught.value.message
+
+
+def test_a_strict_read_of_a_missing_source_list_is_none(tmp_path: Path) -> None:
+    assert StateStore(tmp_path, SecretBox(KEY)).sources(strict=True) is None
