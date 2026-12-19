@@ -4,6 +4,15 @@ All notable changes to Ark are recorded here, in the format of [Keep a Changelog
 
 ## [Unreleased]
 
+### Removed
+
+- pip is no longer in the image, neither in the system Python nor in `/opt/venv`. Nothing in Ark uses it at runtime; an operator who installed extra packages into a running container with pip has to build an image of their own.
+
+### Security
+
+- The image build upgrades the base image's Debian packages, which brings the fixes for CVE-2026-107494 and CVE-2026-124709 in OpenSSL (`3.5.10-1~deb13u1`) and CVE-2026-124851 in zstd (`1.5.7+dfsg-1+deb13u1`).
+- Removing pip removes its vendored copies of msgpack 1.1.2 (CVE-2026-114613, GHSA-6v7p-g79w-8964) and setuptools 70.3.0 (CVE-2025-47273), which vulnerability scans of the image reported although Ark never runs pip.
+
 ## [0.1.0] - 2026-12-13
 
 The first version: a backup sidecar that runs next to an app's Postgres 18 and its files.

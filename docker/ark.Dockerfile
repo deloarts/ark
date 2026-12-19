@@ -14,8 +14,13 @@ FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefee
 # The PGDG signing key, checked against its published fingerprint before apt trusts it.
 ARG PGDG_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
 ENV DEBIAN_FRONTEND=noninteractive
+# The upgrade brings Debian security fixes that the pinned base image does not carry yet.
+# pip is removed because nothing at runtime installs packages, and its vendored copies
+# of other packages would otherwise show up in vulnerability scans of the image.
 RUN set -eux; \
+    python -m pip uninstall -y pip; \
     apt-get update; \
+    apt-get upgrade -y; \
     apt-get install -y --no-install-recommends ca-certificates curl gnupg age rclone; \
     install -d /usr/share/postgresql-common/pgdg; \
     curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
@@ -39,9 +44,10 @@ FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefee
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
     POETRY_NO_INTERACTION=1 POETRY_VIRTUALENVS_CREATE=false VIRTUAL_ENV=/opt/venv \
     PATH=/opt/venv/bin:$PATH
-# Poetry and every package it needs are installed by hash, as CI does.
+# Poetry and every package it needs are installed by hash, as CI does. The venv that the
+# runtime receives has no pip: Poetry installs into it with its own installer.
 COPY docker/poetry-requirements.txt /tmp/poetry-requirements.txt
-RUN pip install --require-hashes --no-deps -r /tmp/poetry-requirements.txt && python -m venv /opt/venv
+RUN pip install --require-hashes --no-deps -r /tmp/poetry-requirements.txt && python -m venv --without-pip /opt/venv
 WORKDIR /app
 COPY pyproject.toml poetry.lock README.md LICENSE.md ./
 RUN poetry install --only main --no-root
