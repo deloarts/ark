@@ -4,6 +4,8 @@ All notable changes to Ark are recorded here, in the format of [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
 ### Removed
 
 - pip is no longer in the image, neither in the system Python nor in `/opt/venv`. Nothing in Ark uses it at runtime; an operator who installed extra packages into a running container with pip has to build an image of their own.
