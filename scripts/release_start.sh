@@ -37,6 +37,9 @@ git checkout -b "$BRANCH"
 # which Poetry would use instead of this project's.
 unset VIRTUAL_ENV
 poetry version "$VERSION"
+# The OpenAPI document takes its version from the installed package's metadata,
+# so the project is reinstalled before the document is regenerated.
+poetry install --only-root
 make api
 
 # Everything under [Unreleased] becomes this version's section, and a fresh
