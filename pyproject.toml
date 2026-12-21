@@ -18,19 +18,19 @@ packages = [{include = "ark", from = "src"}]
 
 [tool.poetry.dependencies]
 python = ">=3.13,<3.14"
-fastapi = ">=0.168,<0.169"
-uvicorn = "^0.56"
+fastapi = ">=0.168.3,<0.169"
+uvicorn = "^0.58"
 pydantic = "^2.10"
 psycopg = {version = "^3.2", extras = ["binary"]}
 cryptography = "^51.0"
-boto3 = "^1.44"
+boto3 = "^1.45"
 
 [tool.poetry.group.dev.dependencies]
-mypy = ">=2.4,<3"
+mypy = ">=2.5.0,<3"
 pytest = "^9.2"
-ruff = ">=0.17.7,<0.18"
+ruff = ">=0.17.8,<0.18"
 httpx = "^0.29"
-boto3-stubs = {version = "^1.44", extras = ["s3"]}
+boto3-stubs = {version = "^1.45", extras = ["s3"]}
 complexipy = "^9.0.0"
 pip-audit = "^2.10.1"
 
