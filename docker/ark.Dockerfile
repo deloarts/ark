@@ -10,7 +10,7 @@
 # Both base stages name the image literally, tag and multi-arch index digest, so a
 # build is reproducible and Dependabot can bump the digest in a pull request.
 
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS system
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS system
 # The PGDG signing key, checked against its published fingerprint before apt trusts it.
 ARG PGDG_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
 ENV DEBIAN_FRONTEND=noninteractive
@@ -40,7 +40,7 @@ RUN set -eux; \
     useradd --uid 1000 --gid 1000 --no-create-home --home-dir /state --shell /usr/sbin/nologin ark; \
     install -d -o 1000 -g 1000 /backups /state /sources /restore
 
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS builder
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
     POETRY_NO_INTERACTION=1 POETRY_VIRTUALENVS_CREATE=false VIRTUAL_ENV=/opt/venv \
     PATH=/opt/venv/bin:$PATH
