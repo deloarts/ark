@@ -289,6 +289,51 @@ def test_failed_files_keep_the_database_closed_and_resume(
     assert allows(database) is False
 
 
+def test_a_repaired_immutable_file_raises_no_changed_file_afterwards(
+    tmp_path: Path, database: Database
+) -> None:
+    engine, root, run = prepared(tmp_path, database)
+    damaged = root / "1" / "file-1"
+    original = damaged.read_bytes()
+    damaged.write_bytes(b"damaged")
+    request = nonce()
+    assert one_shot(engine, run.id, request).execute() == 0
+    assert damaged.read_bytes() == original
+    entry = Journal(engine.settings.state_dir).find(request)
+    assert entry is not None and entry.pre_restore_backup is not None
+    safety = next(item for item in engine.state.runs() if item.id == entry.pre_restore_backup)
+    assert [issue.code for issue in safety.issues] == ["changed_file"]
+    assert "1/file-1" not in engine.state.load("file-index")["local"]
+
+    open_like_the_app(database)
+    Runner(engine).settle_restore()
+    after = backup(engine)
+    assert after.state == "succeeded", after.error
+    assert after.issues == []
+
+
+def test_a_restore_to_another_folder_keeps_the_file_index(
+    tmp_path: Path, database: Database
+) -> None:
+    engine, root, run = prepared(tmp_path, database)
+    (root / "1" / "file-1").write_bytes(b"changed")
+    before = engine.state.load("file-index")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    assert (
+        one_shot(
+            engine,
+            run.id,
+            nonce(),
+            ARK_RESTORE_TARGET_LOCAL=str(elsewhere),
+            ARK_RESTORE_SAFETY_BACKUP="skip",
+        ).execute()
+        == 0
+    )
+    assert (elsewhere / "1" / "file-1").is_file()
+    assert engine.state.load("file-index") == before
+
+
 def test_a_second_restore_drops_the_database_an_earlier_one_kept(
     tmp_path: Path, database: Database
 ) -> None:

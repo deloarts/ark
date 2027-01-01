@@ -7,6 +7,7 @@ All notable changes to Ark are recorded here, in the format of [Keep a Changelog
 ### Fixed
 
 - A restore refuses a manifest whose file paths lead outside their source before anything changes. Both the one-shot `ark-restore` and the interactive `ark restore` found such a path only while writing the files, after the database swap, which left the database closed; the interactive restore now also refuses a file whose content the index lacks before the database step. A restore with `ARK_RESTORE_FILES=none` is not affected.
+- The first backup after a one-shot restore no longer raises `changed_file` for the files the restore wrote back into an immutable source. The file index still held what the source contained before the restore, so repairing a damaged file made Ark unhealthy until the backup after that.
 
 ## [0.1.1] - 2026-12-19
 

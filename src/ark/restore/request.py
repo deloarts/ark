@@ -63,6 +63,7 @@ from ark.run.pause import PauseStore
 from ark.settings import Settings
 from ark.sources.readers import check_endpoint
 from ark.state.lock import RunLock
+from ark.state.store import StateStore
 from ark.store.layout import Backup
 from ark.store.layout import Layout
 from ark.store.layout import Manifest
@@ -218,9 +219,13 @@ def _clean_env() -> dict[str, str]:
 
 @dataclass
 class Destination:
+    """Where the files of one source go. in_place says the target is the place the backup
+    read them from, so what it writes replaces what Ark's file index recorded there."""
+
     source_id: str
     target: Target
     files: list[ManifestFile]
+    in_place: bool = True
 
 
 def plan_destinations(
@@ -265,7 +270,7 @@ def plan_destinations(
         else:
             raise ArkError("restore_failed", f"Source {source_id} has an unknown kind {kind!r}.")
         notes.append(f"Source {source_id}: {len(files)} files to {target.description}.")
-        destinations.append(Destination(source_id, target, files))
+        destinations.append(Destination(source_id, target, files, in_place=not override))
     return destinations, notes
 
 
@@ -866,26 +871,34 @@ class OneShotRestore:
         mode: FileMode = "missing" if files == "missing" else "all"
         refs = backup.index.contents
         written = 0
-        for destination in destinations:
-            counts = {"written": 0, "identical": 0, "present": 0}
-            for item in destination.files:
-                ref = refs[item.sha256]
-                path = self.layout.content_path(ref.name)
-                try:
-                    _require_regular(path)
-                    with open_plain(path, self.identities) as handle:
-                        outcome = destination.target.write(
-                            item.path, handle, item.sha256, item.size, mode
-                        )
-                except OSError as exc:
-                    reason = exc.strerror or type(exc).__name__
-                    raise ArkError("restore_failed", f"{item.path}: {reason}") from exc
-                counts[outcome] += 1
-            written += counts["written"]
-            self.out(
-                f"Source {destination.source_id}: {counts['written']} files written,"
-                f" {counts['identical']} unchanged, {counts['present']} kept as they were."
-            )
+        replaced: dict[str, list[str]] = {}
+        try:
+            for destination in destinations:
+                counts = {"written": 0, "identical": 0, "present": 0}
+                for item in destination.files:
+                    ref = refs[item.sha256]
+                    path = self.layout.content_path(ref.name)
+                    try:
+                        _require_regular(path)
+                        with open_plain(path, self.identities) as handle:
+                            outcome = destination.target.write(
+                                item.path, handle, item.sha256, item.size, mode
+                            )
+                    except OSError as exc:
+                        reason = exc.strerror or type(exc).__name__
+                        raise ArkError("restore_failed", f"{item.path}: {reason}") from exc
+                    counts[outcome] += 1
+                    if outcome == "written" and destination.in_place:
+                        replaced.setdefault(destination.source_id, []).append(item.path)
+                written += counts["written"]
+                self.out(
+                    f"Source {destination.source_id}: {counts['written']} files written,"
+                    f" {counts['identical']} unchanged, {counts['present']} kept as they were."
+                )
+        finally:
+            # Also after a failed write, for the files written before it.
+            if replaced:
+                StateStore(self.settings.state_dir, None).forget_files(replaced)
         return written
 
 
