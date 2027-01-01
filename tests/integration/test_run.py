@@ -38,6 +38,7 @@ from tests.integration.support import backup
 from tests.integration.support import local_source
 from tests.integration.support import make_engine
 from tests.integration.support import put_sources
+from tests.integration.support import rewrite_manifest
 from tests.integration.support import seed_files
 
 pytestmark = pytest.mark.integration
@@ -246,28 +247,12 @@ def test_runs_sign_their_indexes_and_verify_catches_a_rewrite(
 
     # Someone with write access to the backup folder rewrites the manifest and the index
     # consistently, so every hash matches, but cannot sign the result.
+    def keep_one(manifest: Manifest) -> None:
+        manifest.files = manifest.files[:1]
+
+    rewritten = rewrite_manifest(engine, run.id, keep_one)
     stored = engine.layout.find(run.id)
     assert stored is not None
-    manifest_path = stored.directory / "manifest.json"
-    manifest = Manifest.model_validate_json(manifest_path.read_text())
-    manifest.files = manifest.files[:1]
-    data = manifest.model_dump_json().encode()
-    manifest_path.write_bytes(data)
-    digest = hashlib.sha256(data).hexdigest()
-    assert stored.index.manifest is not None
-    rewritten = stored.index.model_copy(
-        update={
-            "manifest": stored.index.manifest.model_copy(
-                update={
-                    "sha256": digest,
-                    "stored_sha256": digest,
-                    "size": len(data),
-                    "stored_size": len(data),
-                }
-            )
-        }
-    )
-    (stored.directory / "index.json").write_bytes(signed.index_bytes(rewritten))
     assert verify(engine.layout, [], utcnow()).errors == [
         f"{run.id}: index.json does not match its signature"
     ]
@@ -305,6 +290,51 @@ def test_restore_refuses_an_unsigned_or_forged_index(tmp_path: Path, database: D
     # Without trusted keys the unsigned backup restores as before.
     Restore(engine.settings, engine.layout, [], out=lambda _: None).run(run.id, None, {}, yes=True)
     assert database.counts()["public.customers"] == 250
+
+
+@pytest.mark.parametrize(
+    ("path", "sha256", "refusal"),
+    [
+        ("../x", None, "unsafe path"),
+        ("/x", None, "unsafe path"),
+        ("..", None, "unsafe path"),
+        ("a/\x00b", None, "unsafe path"),
+        (None, "0" * 64, "index lacks the content"),
+    ],
+)
+def test_restore_refuses_a_broken_manifest_before_the_database_step(
+    tmp_path: Path, database: Database, path: str | None, sha256: str | None, refusal: str
+) -> None:
+    engine = make_engine(tmp_path, database)
+    seed_files(engine)
+    put_sources(engine, 1, local_source())
+    run = backup(engine)
+    assert run.state == "succeeded", run.error
+    before = database.counts()
+
+    def damage(manifest: Manifest) -> None:
+        if path is not None:
+            manifest.files[0].path = path
+        if sha256 is not None:
+            manifest.files[0].sha256 = sha256
+
+    rewrite_manifest(engine, run.id, damage)
+    database.execute("DELETE FROM customers")
+    restore = Restore(engine.settings, engine.layout, [], out=lambda _: None)
+    with pytest.raises(ArkError) as raised:
+        restore.run(run.id, tmp_path / "restored", {}, yes=True)
+    assert raised.value.code == "restore_failed"
+    assert refusal in raised.value.message and "Nothing was changed" in raised.value.message
+    assert database.counts()["public.customers"] == 0
+    with database.server.connect() as conn:
+        kept = conn.execute(
+            "SELECT count(*) FROM pg_database WHERE datname LIKE %s",
+            (f"{database.name}_before_restore_%",),
+        ).fetchone()
+    assert kept is not None and kept[0] == 0
+    # Without a place for the files the database of the same backup restores.
+    restore.run(run.id, None, {}, yes=True)
+    assert database.counts() == before
 
 
 def test_restore_refuses_while_the_database_is_in_use(tmp_path: Path, database: Database) -> None:

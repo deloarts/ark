@@ -6,6 +6,7 @@ import os
 import secrets
 import subprocess
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from ark.run.engine import Engine
 from ark.run.runner import Runner
 from ark.store import signed
 from ark.store.contents import ContentStore
+from ark.store.layout import Manifest
 from ark.timeutil import utcnow
 from tests.integration.conftest import Database
 from tests.integration.conftest import S3Server
@@ -35,6 +37,7 @@ from tests.integration.support import backup
 from tests.integration.support import local_source
 from tests.integration.support import make_engine
 from tests.integration.support import put_sources
+from tests.integration.support import rewrite_manifest
 from tests.integration.support import seed_files
 
 pytestmark = pytest.mark.integration
@@ -152,6 +155,49 @@ def test_a_failed_preflight_leaves_the_database_alone(tmp_path: Path, database: 
     assert database.counts()["public.customers"] == 0
     with database.server.connect() as conn:
         assert not dbsteps.exists(conn, dbsteps.restore_name(database.name))
+
+
+UNSAFE_PATHS = ["../x", "/x", "..", "a/\x00b", "a/../../state/evil.bin"]
+
+
+def _unsafe_path(path: str) -> Callable[[Manifest], None]:
+    def change(manifest: Manifest) -> None:
+        manifest.files[0].path = path
+
+    return change
+
+
+@pytest.mark.parametrize("path", UNSAFE_PATHS)
+def test_an_unsafe_manifest_path_is_refused_before_anything_changes(
+    tmp_path: Path, database: Database, path: str
+) -> None:
+    engine, _, run = prepared(tmp_path, database)
+    rewrite_manifest(engine, run.id, _unsafe_path(path))
+    database.execute("DELETE FROM customers WHERE id % 2 = 0")
+    changed = database.counts()
+    request = nonce()
+    with pytest.raises(ArkError) as raised:
+        one_shot(engine, run.id, request).execute()
+    assert raised.value.code == "restore_failed"
+    assert "unsafe path" in raised.value.message and "Nothing was changed" in raised.value.message
+    assert Journal(engine.settings.state_dir).entries() == []
+    assert not any(item.trigger == "pre-restore" for item in engine.state.runs())
+    assert database.counts() == changed
+    assert allows(database) is True
+    with database.server.connect() as conn:
+        assert not dbsteps.exists(conn, dbsteps.restore_name(database.name))
+
+
+def test_a_database_restore_ignores_an_unsafe_manifest_path(
+    tmp_path: Path, database: Database
+) -> None:
+    engine, _, run = prepared(tmp_path, database)
+    before = database.counts()
+    rewrite_manifest(engine, run.id, _unsafe_path("../../state/evil.bin"))
+    database.execute("DELETE FROM customers")
+    assert one_shot(engine, run.id, nonce(), ARK_RESTORE_FILES="none").execute() == 0
+    open_like_the_app(database)
+    assert database.counts() == before
 
 
 def test_a_trusting_restore_refuses_an_index_signed_by_another_key(

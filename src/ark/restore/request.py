@@ -57,6 +57,7 @@ from ark.restore.targets import FileMode
 from ark.restore.targets import RcloneTarget
 from ark.restore.targets import Target
 from ark.restore.targets import checked_source
+from ark.restore.targets import require_safe_paths
 from ark.restore.targets import source_folder
 from ark.run.pause import PauseStore
 from ark.settings import Settings
@@ -732,6 +733,9 @@ class OneShotRestore:
             destinations, notes = plan_destinations(manifest, self.request, self.settings, self.env)
             for note in notes:
                 self.out(note)
+            require_safe_paths(
+                item.path for destination in destinations for item in destination.files
+            )
             self._check_contents(backup, destinations)
             require_decryptable(
                 self.layout,
