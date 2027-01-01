@@ -29,6 +29,7 @@ from ark.restore import database
 from ark.restore.targets import DirTarget
 from ark.restore.targets import Target
 from ark.restore.targets import checked_source
+from ark.restore.targets import require_safe_paths
 from ark.restore.targets import spec_target
 from ark.settings import Settings
 from ark.state.lock import RunLock
@@ -210,16 +211,7 @@ class Restore:
         manifest = read_manifest(backup, self.identities)
         destinations = self._destinations(manifest, files_to, targets)
         if manifest is not None:
-            contents = backup.index.contents
-            require_decryptable(
-                self.layout,
-                (
-                    contents[item.sha256].name
-                    for item in manifest.files
-                    if item.source in destinations and item.sha256 in contents
-                ),
-                self.identities,
-            )
+            self._check_files(backup, manifest, destinations)
         self.out(f"Backup {index.id} ({index.trigger}), Postgres {index.postgres_version}.")
         if owner is not None:
             self.out(
@@ -242,6 +234,26 @@ class Restore:
         if manifest is not None:
             self._restore_files(backup, manifest, destinations)
         self.out("Restore finished.")
+
+    def _check_files(
+        self, backup: Backup, manifest: Manifest, destinations: dict[str, Target]
+    ) -> None:
+        """Refuses, before the confirmation and the database step, a backup whose files to
+        restore have an unsafe path, a content the index lacks or one that cannot be
+        decrypted, since any of them would otherwise stop the restore after the swap."""
+        restored = [item for item in manifest.files if item.source in destinations]
+        require_safe_paths(item.path for item in restored)
+        contents = backup.index.contents
+        lacking = [item.path for item in restored if item.sha256 not in contents]
+        if lacking:
+            raise ArkError(
+                "restore_failed",
+                f"The index lacks the content of {len(lacking)} files, first {lacking[0]!r}."
+                " Nothing was changed.",
+            )
+        require_decryptable(
+            self.layout, (contents[item.sha256].name for item in restored), self.identities
+        )
 
     def _refuse_sessions(self, owner: Owner, db: str) -> None:
         with owner.connect("postgres") as conn:

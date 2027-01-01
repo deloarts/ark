@@ -15,6 +15,7 @@ import posixpath
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Iterable
 from collections.abc import Iterator
 from pathlib import Path
 from typing import IO
@@ -55,6 +56,17 @@ def safe_relative(path: str) -> str:
     if normal.startswith(("/", "../")) or normal in ("..", ".") or "\x00" in normal:
         raise ArkError("restore_failed", f"The manifest names an unsafe path: {path!r}.")
     return normal
+
+
+def require_safe_paths(paths: Iterable[str]) -> None:
+    """Refuses a manifest that names an unsafe path among the files to restore, before
+    anything changes, so a damaged manifest cannot stop a restore after the database swap.
+    The targets check every path again when they write it."""
+    for path in paths:
+        try:
+            safe_relative(path)
+        except ArkError as exc:
+            raise ArkError("restore_failed", f"{exc.message} Nothing was changed.") from exc
 
 
 def checked_source(source: dict[str, Any]) -> str:
