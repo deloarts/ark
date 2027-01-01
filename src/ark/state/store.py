@@ -9,7 +9,9 @@ import contextlib
 import logging
 import threading
 from collections.abc import Callable
+from collections.abc import Iterable
 from collections.abc import Iterator
+from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
@@ -302,3 +304,19 @@ class StateStore:
     def save(self, name: str, value: dict[str, Any]) -> None:
         with self._guard:
             write_json(self._path(f"{name}.json"), value)
+
+    def forget_files(self, paths: Mapping[str, Iterable[str]]) -> None:
+        """Drops the file index entries of the given paths, keyed by source id, so the next run
+        hashes those files again instead of comparing them with what the index recorded. A
+        restore calls it for the files it wrote back into a source, whose entries still
+        describe what the source held before. The caller holds the run lock."""
+        index = self.load("file-index")
+        changed = False
+        for source_id, source_paths in paths.items():
+            cached = index.get(source_id)
+            if not isinstance(cached, dict):
+                continue
+            for path in source_paths:
+                changed = cached.pop(path, None) is not None or changed
+        if changed:
+            self.save("file-index", index)
