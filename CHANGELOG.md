@@ -4,6 +4,8 @@ All notable changes to Ark are recorded here, in the format of [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.1.2] - 2027-01-01
+
 ### Fixed
 
 - A restore refuses a manifest whose file paths lead outside their source before anything changes. Both the one-shot `ark-restore` and the interactive `ark restore` found such a path only while writing the files, after the database swap, which left the database closed; the interactive restore now also refuses a file whose content the index lacks before the database step. A restore with `ARK_RESTORE_FILES=none` is not affected.
